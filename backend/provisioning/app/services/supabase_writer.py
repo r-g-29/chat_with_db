@@ -62,6 +62,25 @@ class SupabaseWriter:
         # Log only the error string — never log credentials
         logger.error("Dataset %s marked failed: %s", dataset_id, error[:500])
 
+    async def get_dataset(self, dataset_id: str, user_id: str) -> dict | None:
+        """Fetch the full dataset record for ownership verification."""
+        resp = (
+            await self._client.table("datasets")
+            .select("*")
+            .eq("dataset_id", dataset_id)
+            .eq("user_id", user_id)
+            .maybe_single()
+            .execute()
+        )
+        return resp.data
+
+    async def delete_dataset(self, dataset_id: str, user_id: str) -> None:
+        """Delete a dataset and all associated metadata."""
+        await self._client.table("datasets").delete().eq(
+            "dataset_id", dataset_id
+        ).eq("user_id", user_id).execute()
+        logger.info("Dataset %s deleted from Supabase", dataset_id)
+
     # ── schema_metadata table ─────────────────────────────────────────────────
 
     async def save_schema(

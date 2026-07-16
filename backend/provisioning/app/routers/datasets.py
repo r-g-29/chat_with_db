@@ -203,3 +203,50 @@ async def get_dataset_schema(
             detail="Schema not found. The dataset may still be processing or may not exist.",
         )
     return SchemaMetaResponse(**schema_dict)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DELETE /datasets/{dataset_id}
+# ─────────────────────────────────────────────────────────────────────────────
+@router.delete(
+    "/{dataset_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a dataset, tearing down its infrastructure",
+)
+async def delete_dataset(
+    dataset_id: str,
+    user_id: str = Depends(get_current_user),
+    supabase: AsyncClient = Depends(get_supabase),
+) -> None:
+    """
+    Delete a dataset.
+    1. Fetches the dataset to verify ownership and db_type.
+    2. Calls the provisioner teardown() to drop the DB/User from Neon/Mongo.
+    3. Deletes the dataset record from Supabase (cascading to credentials/schema).
+    """
+    writer = SupabaseWriter(supabase)
+    
+    # 1. Verify ownership and get db_type
+    dataset_row = await writer.get_dataset(dataset_id, user_id)
+    if dataset_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Dataset not found or you do not have permission to delete it.",
+        )
+    
+    db_type = dataset_row["db_type"]
+    
+    # 2. Teardown infrastructure (Neon / Mongo)
+    try:
+        provisioner = dataset_service._pick_provisioner(db_type)
+        logger.info("Tearing down infrastructure for dataset %s (%s)", dataset_id, db_type)
+        await provisioner.teardown(dataset_id)
+    except Exception as exc:
+        logger.error("Failed to teardown infrastructure for dataset %s: %s", dataset_id, exc)
+        # We proceed to delete the record in Supabase anyway, so the user isn't stuck 
+        # with an undeletable zombie record if the provider API flakes.
+        pass
+
+    # 3. Delete from Supabase
+    await writer.delete_dataset(dataset_id, user_id)
+

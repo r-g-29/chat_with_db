@@ -114,7 +114,16 @@ async def run_pipeline(
 
     except Exception as exc:
         logger.exception("[%s] Pipeline failed: %s", dataset_id, exc)
-        await writer.mark_dataset_failed(dataset_id, str(exc))
+        
+        # ── Cleanup: Teardown infrastructure ──────────────────────────────────
+        try:
+            provisioner = _pick_provisioner(db_type)
+            await provisioner.teardown(dataset_id)
+        except Exception as cleanup_exc:
+            logger.error("[%s] Cleanup failed during pipeline error: %s", dataset_id, cleanup_exc)
+            
+        # ── Cleanup: Delete record completely from database ───────────────────
+        await writer.delete_dataset(dataset_id, user_id)
     finally:
         # Clean up the temp file regardless of outcome
         if file_path.exists():

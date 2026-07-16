@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import datasets
+from app.routers import auth, datasets
 
 logging.basicConfig(
     level=logging.INFO,
@@ -59,7 +59,8 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    # ── Routers ───────────────────────────────────────────────────────────────
+    # -- Routers -----------------------------------------------------------
+    app.include_router(auth.router)
     app.include_router(datasets.router)
 
     @app.get("/health", tags=["meta"])
