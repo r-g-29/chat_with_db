@@ -1,0 +1,5 @@
+id,name,department,salary,join_date
+1,Alice,Engineering,120000,2023-01-15
+2,Bob,,85000,invalid-date
+3,Charlie,Engineering,wat,2023-03-10
+4,,Sales,,
