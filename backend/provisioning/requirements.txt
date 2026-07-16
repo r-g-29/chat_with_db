@@ -6,6 +6,7 @@ python-multipart>=0.0.9        # required for Form / File uploads in FastAPI
 # ── Config ────────────────────────────────────────────────────────────────────
 pydantic>=2.7.0
 pydantic-settings>=2.2.0
+
 python-dotenv>=1.0.0
 
 # ── Supabase (control plane) ──────────────────────────────────────────────────
@@ -15,7 +16,7 @@ supabase>=2.4.0                # supabase-py v2 (async client)
 psycopg2-binary>=2.9.9
 
 # ── MongoDB Atlas ─────────────────────────────────────────────────────────────
-pymongo[srv]>=4.7.0            # includes dnspython for SRV resolution
+pymongo[srv]==3.12             # includes dnspython for SRV resolution
 httpx>=0.27.0                  # Atlas Admin API calls + Digest auth
 
 # ── DuckDB (CSV / Excel) ──────────────────────────────────────────────────────
@@ -26,10 +27,3 @@ openpyxl>=3.1.2                # pandas Excel backend
 # ── App ───────────────────────────────────────────────────────────────────────
 cryptography>=42.0.0
 
-# ── Testing ───────────────────────────────────────────────────────────────────
-pytest>=8.2.0
-pytest-asyncio>=0.23.0
-httpx                          # already listed above; used by TestClient too
-pytest>=8.2.0
-pytest-asyncio>=0.23.0
-httpx                          # already listed above; used by TestClient too
