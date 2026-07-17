@@ -13,13 +13,14 @@ to avoid memory pressure on very large exports.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from pathlib import Path
 from typing import Any, Generator
 
 from pymongo import MongoClient
-from pymongo.errors import BulkWriteError
+from pymongo.errors import BulkWriteError, OperationFailure
 
 from app.ingestion.base import IngestionError
 from app.provisioning.base import ProvisionResult
@@ -55,6 +56,24 @@ class MongoIngester:
         try:
             client = MongoClient(provision["connection_uri"], serverSelectionTimeoutMS=10_000)
             db = client[db_name]
+
+            # Wait for Atlas credentials to propagate (can take up to 20-30s)
+            max_retries = 20
+            for attempt in range(max_retries):
+                try:
+                    # Ping the specific database to trigger authentication
+                    db.command("ping")
+                    break
+                except OperationFailure as e:
+                    if "auth" in str(e).lower():
+                        if attempt == max_retries - 1:
+                            raise IngestionError(f"Atlas auth failed to propagate after {max_retries} attempts") from e
+                        logger.info("Waiting for Atlas auth propagation (attempt %d/%d)...", attempt + 1, max_retries)
+                        # We must use asyncio.sleep because this is an async method
+                        import asyncio
+                        await asyncio.sleep(2)
+                    else:
+                        raise
 
             for collection_name, documents in data.items():
                 if not documents:

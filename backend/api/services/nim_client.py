@@ -57,64 +57,68 @@ def mock_generate_query(message: str, schema: DatasetSchema) -> Dict[str, Any]:
     msg_lower = message.lower()
     engine = schema.engine
 
-    # 1. DELETE Order query
-    if "order" in msg_lower and ("delete" in msg_lower or "remove" in msg_lower):
-        match = re.search(r'\b\d+\b', msg_lower)
-        oid = match.group(0) if match else "5"
+    # Extract a valid table name from schema (fallback to generic names if empty)
+    table_name = schema.tables[0].name if schema.tables else "customers"
+    
+    # 1. DELETE User
+    if "delete" in msg_lower and "user" in msg_lower:
         if engine == "mongo":
             return {
-                "query": f'db.orders.deleteMany({{"id": {oid}}})',
+                "query": {"delete": table_name, "deletes": [{"q": {"id": "123"}, "limit": 1}]},
                 "query_type": "DELETE",
                 "engine": "mongo",
-                "explanation": f"Deletes orders with ID {oid} from the orders collection.",
+                "explanation": f"Deletes record with id 123 from the {table_name} collection.",
                 "needs_clarification": False
             }
         else:
             return {
-                "query": f"DELETE FROM orders WHERE id = {oid}",
+                "query": f"DELETE FROM {table_name} WHERE id = 123",
                 "query_type": "DELETE",
                 "engine": engine,
-                "explanation": f"Deletes records from the orders table where the id is {oid}.",
+                "explanation": f"Deletes records from the {table_name} table where the id is 123.",
                 "needs_clarification": False
             }
 
-    # 2. SELECT Customer by ID
-    elif "customer" in msg_lower and ("id" in msg_lower or "specific" in msg_lower):
-        match = re.search(r'\b\d+\b', msg_lower)
-        cid = match.group(0) if match else "1"
+    # 2. SELECT Specific Customer
+    elif "id" in msg_lower and "customer" in msg_lower:
+        # Extract ID
+        import re
+        match = re.search(r'\d+', msg_lower)
+        cid = match.group(0) if match else "123"
+        
         if engine == "mongo":
             return {
-                "query": f'db.customers.find({{"id": {cid}}})',
+                "query": {"find": table_name, "filter": {"id": cid}},
                 "query_type": "SELECT",
                 "engine": "mongo",
-                "explanation": f"Finds customer with ID {cid} from the customers collection.",
+                "explanation": f"Finds record with ID {cid} from the {table_name} collection.",
                 "needs_clarification": False
             }
         else:
             return {
-                "query": f"SELECT * FROM customers WHERE id = {cid}",
+                "query": f"SELECT * FROM {table_name} WHERE id = {cid}",
                 "query_type": "SELECT",
                 "engine": engine,
-                "explanation": f"Selects all fields from the customers table where id is {cid}.",
+                "explanation": f"Selects all fields from the {table_name} table where id is {cid}.",
                 "needs_clarification": False
             }
 
     # 3. SELECT All Customers
-    elif "customer" in msg_lower:
+    elif "customer" in msg_lower or "user" in msg_lower:
         if engine == "mongo":
             return {
-                "query": 'db.customers.find({})',
+                "query": {"find": table_name},
                 "query_type": "SELECT",
                 "engine": "mongo",
-                "explanation": "Retrieves all customers from the customers collection.",
+                "explanation": f"Retrieves all records from the {table_name} collection.",
                 "needs_clarification": False
             }
         else:
             return {
-                "query": "SELECT * FROM customers",
+                "query": f"SELECT * FROM {table_name}",
                 "query_type": "SELECT",
                 "engine": engine,
-                "explanation": "Selects all records from the customers table.",
+                "explanation": f"Selects all records from the {table_name} table.",
                 "needs_clarification": False
             }
 
@@ -129,9 +133,10 @@ def mock_generate_query(message: str, schema: DatasetSchema) -> Dict[str, Any]:
         }
 
     # Default Mock Response
+    table_name = schema.tables[0].name if schema.tables else "customers"
     if engine == "mongo":
         return {
-            "query": 'db.customers.find({})',
+            "query": {"find": table_name, "limit": 10},
             "query_type": "SELECT",
             "engine": "mongo",
             "explanation": "Default mock query because NVIDIA_API_KEY is not configured.",
@@ -139,7 +144,7 @@ def mock_generate_query(message: str, schema: DatasetSchema) -> Dict[str, Any]:
         }
     else:
         return {
-            "query": "SELECT * FROM customers LIMIT 10",
+            "query": f"SELECT * FROM {table_name} LIMIT 10",
             "query_type": "SELECT",
             "engine": engine,
             "explanation": "Default mock query because NVIDIA_API_KEY is not configured.",
@@ -348,8 +353,30 @@ class NIMClient:
             raw_text = self._call_api(messages)
         except Exception as e:
             logger.error(f"NVIDIA NIM API call failed: {str(e)}")
-            logger.info("NIMClient: Falling back to Mock generator due to API error.")
-            return mock_generate_query(message, schema)
+            if settings.groq_api_key:
+                logger.info("NIMClient: Attempting fallback to Groq...")
+                try:
+                    groq_client = OpenAI(api_key=settings.groq_api_key, base_url="https://api.groq.com/openai/v1")
+                    stream = groq_client.chat.completions.create(
+                        model=settings.groq_model,
+                        messages=messages,
+                        temperature=0.1,
+                        top_p=0.95,
+                        max_tokens=1000,
+                        stream=True
+                    )
+                    raw_text = ""
+                    for chunk in stream:
+                        if getattr(chunk.choices[0].delta, "content", None):
+                            raw_text += chunk.choices[0].delta.content
+                    logger.info("NIMClient: Groq fallback call succeeded.")
+                except Exception as groq_e:
+                    logger.error(f"Groq API call failed: {str(groq_e)}")
+                    logger.info("NIMClient: Falling back to Mock generator due to all API errors.")
+                    return mock_generate_query(message, schema)
+            else:
+                logger.info("NIMClient: Falling back to Mock generator due to API error.")
+                return mock_generate_query(message, schema)
 
         try:
             return self._parse_and_validate(raw_text, schema)
