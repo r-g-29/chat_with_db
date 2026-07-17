@@ -56,7 +56,7 @@ def execute_select_query(query: str, engine: str, schema: DatasetSchema) -> List
     Mock query execution for SELECT queries.
     Inspects which tables/columns are referenced and returns dummy data that matches the schema structure.
     """
-    query_lower = query.lower()
+    query_lower = str(query).lower()
     
     # 1. Identify which tables are referenced in the query
     referenced_tables = []
@@ -114,73 +114,42 @@ def execute_select_query(query: str, engine: str, schema: DatasetSchema) -> List
     return results
 
 
+import sys
+import os
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../")))
+from shared.integration.data_service_client import (
+    get_schema_metadata as fetch_real_schema,
+    execute_query as run_real_query
+)
+
 # TODO: INTEGRATION POINT — replace with real call to Data/Infra service, see api-contract.md
-def get_schema_metadata(dataset_id: str) -> DatasetSchema:
+def get_schema_metadata(dataset_id: str, auth_token: str) -> DatasetSchema:
     """
-    Fetches the schema metadata for the given dataset_id.
-    Currently returns the hardcoded sample schema.
+    Fetches the schema metadata for the given dataset_id using the shared client.
     """
-    engine = "postgres"
-    dataset_lower = dataset_id.lower()
-    
-    if "mongo" in dataset_lower:
-        engine = "mongo"
-    elif "duck" in dataset_lower:
-        engine = "duckdb"
-        
-    return DatasetSchema(
-        dataset_id=dataset_id,
-        engine=engine,
-        tables=[
-            TableSchema(
-                name="customers",
-                columns=[
-                    ColumnSchema(name="id", type="integer", primary_key=True),
-                    ColumnSchema(name="email", type="text"),
-                    ColumnSchema(name="name", type="text"),
-                    ColumnSchema(name="signup_date", type="text")
-                ]
-            ),
-            TableSchema(
-                name="orders",
-                columns=[
-                    ColumnSchema(name="id", type="integer", primary_key=True),
-                    ColumnSchema(name="customer_id", type="integer"),
-                    ColumnSchema(name="total", type="numeric"),
-                    ColumnSchema(name="status", type="text"),
-                    ColumnSchema(name="order_date", type="text")
-                ],
-                foreign_keys=[
-                    ForeignKeySchema(
-                        column="customer_id",
-                        references_table="customers",
-                        references_column="id"
-                    )
-                ]
-            )
-        ]
-    )
+    raw_schema = fetch_real_schema(dataset_id, auth_token)
+    return DatasetSchema(**raw_schema)
 
 
 # TODO: INTEGRATION POINT — replace with real call to Data/Infra service, see api-contract.md
-def execute_query(dataset_id: str, query: str, engine: str) -> Dict[str, Any]:
+def execute_query(dataset_id: str, query: str, engine: str, auth_token: str) -> Dict[str, Any]:
     """
-    Executes a query (SELECT, INSERT, UPDATE, DELETE) against the dataset.
+    Executes a query (SELECT, INSERT, UPDATE, DELETE) against the dataset via shared client.
     Returns a dictionary with 'results' (list of rows or None) and 'row_count' (int).
     """
     from services.validator import classify_query
     query_type = classify_query(query, engine)
     
+    results_list = run_real_query(dataset_id, query, engine, auth_token)
+    
     if query_type == "SELECT":
-        schema = get_schema_metadata(dataset_id)
-        results = execute_select_query(query, engine, schema)
         return {
-            "results": results,
-            "row_count": len(results)
+            "results": results_list,
+            "row_count": len(results_list)
         }
     else:
-        affected_rows = random.randint(1, 100)
+        # Assuming the driver returns empty list for non-SELECT without RETURNING
         return {
             "results": None,
-            "row_count": affected_rows
+            "row_count": len(results_list) if results_list else 1
         }

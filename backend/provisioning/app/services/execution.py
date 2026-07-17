@@ -76,9 +76,12 @@ def _execute_postgres(dsn: str, query: str, timeout: int, row_limit: int) -> lis
     import psycopg2
     import psycopg2.extras
     
-    # Wrap query in a subquery to enforce row limit safely
-    # This prevents users from selecting millions of rows accidentally
-    limited_query = f"SELECT * FROM ({query}) AS __q LIMIT {row_limit}"
+    # Wrap query in a subquery to enforce row limit safely for SELECTs
+    query_stripped = query.strip()
+    if query_stripped.upper().startswith("SELECT"):
+        limited_query = f"SELECT * FROM ({query_stripped}) AS __q LIMIT {row_limit}"
+    else:
+        limited_query = query_stripped
 
     conn: psycopg2.extensions.connection | None = None
     try:
@@ -114,7 +117,11 @@ def _execute_duckdb(db_path: str, query: str, row_limit: int) -> list[dict[str, 
     """Execute SQL on DuckDB with a row limit wrapper."""
     import duckdb
     
-    limited_query = f"SELECT * FROM ({query}) LIMIT {row_limit}"
+    query_stripped = query.strip()
+    if query_stripped.upper().startswith("SELECT"):
+        limited_query = f"SELECT * FROM ({query_stripped}) LIMIT {row_limit}"
+    else:
+        limited_query = query_stripped
     
     try:
         # read_only=False because the user might want to CREATE VIEW or UPDATE
