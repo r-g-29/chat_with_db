@@ -9,6 +9,9 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Navbar } from '@/components/Navbar';
+import { OTPInput } from '@/components/ui/OTPInput';
+import { getPostLoginRedirect, verifyOtp } from '@/lib/auth';
+import { MOCK_CURRENT_USER } from '@/lib/mock-data';
 
 export default function LoginPage() {
   return (
@@ -64,6 +67,22 @@ function LoginPageContent() {
   const [errors, setErrors] = useState<{ name?: string; email?: string; password?: string; terms?: string }>({});
   const [isLoading, setIsLoading] = useState(false);
   const [authSuccess, setAuthSuccess] = useState(false);
+  
+  // OTP states
+  const [authStep, setAuthStep] = useState<'form' | 'otp'>('form');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpError, setOtpError] = useState('');
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  // Cooldown timer for resend
+  useEffect(() => {
+    let timer: NodeJS.Timeout;
+    if (resendCooldown > 0) {
+      timer = setTimeout(() => setResendCooldown(c => c - 1), 1000);
+    }
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   // Mouse positioning state for cursor-reactive glow
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
@@ -213,16 +232,42 @@ function LoginPageContent() {
     
     setIsLoading(true);
     
-    // Simulate API connection & authentication
+    // Simulate API connection & authentication triggering OTP
     setTimeout(() => {
       setIsLoading(false);
-      setAuthSuccess(true);
-      
-      // Redirect to dataset upload dashboard after a brief delay
-      setTimeout(() => {
-        router.push('/upload');
-      }, 1000);
+      setAuthStep('otp');
+      setResendCooldown(30);
     }, 1500);
+  };
+
+  const handleVerifyOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (otpCode.length !== 6 || isVerifying) return;
+
+    setIsVerifying(true);
+    setOtpError('');
+    
+    const result = await verifyOtp(otpCode);
+    setIsVerifying(false);
+
+    if (result.success) {
+      setAuthSuccess(true);
+      // For signups, always go to upload database page. For logins, route based on existing datasets
+      setTimeout(() => {
+        const redirectPath = !isLoginMode ? '/upload' : getPostLoginRedirect(MOCK_CURRENT_USER);
+        router.push(redirectPath);
+      }, 1000);
+    } else {
+      setOtpError(result.error || 'Verification failed');
+      setOtpCode(''); // reset to try again
+    }
+  };
+
+  const handleResend = () => {
+    if (resendCooldown > 0) return;
+    setResendCooldown(30);
+    setOtpError('');
+    // In a real app, you would call your API to resend the email here
   };
 
   const toggleMode = () => {
@@ -233,6 +278,9 @@ function LoginPageContent() {
     setPassword('');
     setAgreeTerms(false);
     setAuthSuccess(false);
+    setAuthStep('form');
+    setOtpCode('');
+    setOtpError('');
   };
 
   // Determine mascot animation class based on whether it is toggled or initial state
@@ -511,16 +559,29 @@ function LoginPageContent() {
               </div>
 
               {/* Title Header with Slide/Fade Transition */}
-              <div key={isLoginMode ? 'login-head' : 'signup-head'} className="animate-slideFade select-none">
-                <h2 className="text-xl sm:text-2xl text-center font-extrabold tracking-tight text-brand-text">
-                  Welcome to <span className="bg-gradient-to-r from-brand-accent to-brand-accentViolet bg-clip-text text-transparent">PromptQL</span>
-                </h2>
-                <p className="text-xs text-brand-textMuted text-center mt-1.5 mb-6 font-semibold">
-                  {isLoginMode 
-                    ? 'Enter your credentials to access your workspace' 
-                    : 'Sign up to start querying databases in plain English'
-                  }
-                </p>
+              <div key={authStep === 'otp' ? 'otp-head' : (isLoginMode ? 'login-head' : 'signup-head')} className="animate-slideFade select-none">
+                {authStep === 'otp' ? (
+                  <>
+                    <h2 className="text-xl sm:text-2xl text-center font-extrabold tracking-tight text-brand-text">
+                      Check your email
+                    </h2>
+                    <p className="text-xs text-brand-textMuted text-center mt-1.5 mb-6 font-semibold">
+                      We sent a 6-digit code to <span className="font-bold text-brand-text">{email || 'your email'}</span>
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="text-xl sm:text-2xl text-center font-extrabold tracking-tight text-brand-text">
+                      Welcome to <span className="bg-gradient-to-r from-brand-accent to-brand-accentViolet bg-clip-text text-transparent">PromptQL</span>
+                    </h2>
+                    <p className="text-xs text-brand-textMuted text-center mt-1.5 mb-6 font-semibold">
+                      {isLoginMode 
+                        ? 'Enter your credentials to access your workspace' 
+                        : 'Sign up to start querying databases in plain English'
+                      }
+                    </p>
+                  </>
+                )}
               </div>
 
               <CardContent className="p-0">
@@ -536,6 +597,54 @@ function LoginPageContent() {
                       Redirecting to Workspace Dashboard <ArrowRight className="h-3.5 w-3.5 animate-bounce" />
                     </p>
                   </div>
+                ) : authStep === 'otp' ? (
+                  <form onSubmit={handleVerifyOtp} className="space-y-6 animate-slideFade flex flex-col items-center">
+                    <OTPInput 
+                      value={otpCode}
+                      onChange={(val) => {
+                        setOtpCode(val);
+                        if (otpError) setOtpError('');
+                      }}
+                      disabled={isVerifying}
+                    />
+                    
+                    {otpError && (
+                      <p className="text-sm text-red-500 font-bold text-center mt-2 animate-shake">
+                        {otpError}
+                      </p>
+                    )}
+
+                    <div className="w-full flex flex-col gap-3 pt-2">
+                      <Button 
+                        type="submit" 
+                        variant="primary" 
+                        className="w-full min-h-[44px] rounded-full" 
+                        isLoading={isVerifying}
+                        disabled={otpCode.length !== 6 || isVerifying}
+                      >
+                        Verify
+                      </Button>
+
+                      <div className="flex items-center justify-between text-xs font-semibold px-1">
+                        <button
+                          type="button"
+                          onClick={() => { setAuthStep('form'); setOtpCode(''); setOtpError(''); }}
+                          className="text-brand-textMuted hover:text-brand-text transition-colors focus:outline-none"
+                        >
+                          &larr; Back
+                        </button>
+                        
+                        <button
+                          type="button"
+                          onClick={handleResend}
+                          disabled={resendCooldown > 0}
+                          className={`focus:outline-none ${resendCooldown > 0 ? "text-brand-textMuted/50 cursor-not-allowed" : "text-brand-accent hover:underline"}`}
+                        >
+                          {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : "Resend code"}
+                        </button>
+                      </div>
+                    </div>
+                  </form>
                 ) : (
                   <form 
                     key={isLoginMode ? 'login-form' : 'signup-form'}
@@ -644,7 +753,7 @@ function LoginPageContent() {
                 )}
 
                 {/* Continue with OAuth Divider */}
-                {!authSuccess && (
+                {!authSuccess && authStep === 'form' && (
                   <>
                     <div className="relative my-6 w-full select-none">
                       <div className="absolute inset-0 flex items-center">

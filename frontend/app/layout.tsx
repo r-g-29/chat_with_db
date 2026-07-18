@@ -2,11 +2,11 @@ import type { Metadata } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'PromptQL - Chat with your Database, No SQL Required',
+  title: 'PromptQL - Chat with your Database, NO Query Required',
   description: 'Upload your database and chat with it in natural language. Connect SQL, NoSQL, or CSV/Excel files and query instantly and securely.',
   openGraph: {
     title: 'PromptQL - Chat with your Database',
-    description: 'Query your data in plain English. No SQL required.',
+    description: 'Query your data in plain English. NO Query Required.',
     type: 'website',
   }
 }

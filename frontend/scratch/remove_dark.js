@@ -7,7 +7,7 @@ const endIdx = content.indexOf('{/* Feature Section */}');
 
 if (startIdx !== -1 && endIdx !== -1) {
   let section = content.substring(startIdx, endIdx);
-  
+
   const regexes = [
     /dark:bg-\[#[A-Fa-f0-9]+\](?:\/\d+)?/g,
     /dark:border-\[#[A-Fa-f0-9]+\](?:\/\d+)?/g,
@@ -22,17 +22,17 @@ if (startIdx !== -1 && endIdx !== -1) {
     /dark:hover:bg-\[#[A-Fa-f0-9]+\](?:\/\d+)?/g,
     /dark:bg-\[#161922\]/g,
   ];
-  
+
   regexes.forEach(regex => {
     section = section.replace(regex, '');
   });
-  
+
   // Clean up multiple spaces
   section = section.replace(/\s{2,}/g, ' ');
-  
+
   // Fix any spaces before closing quotes or brackets
   section = section.replace(/\s+"/g, '"');
-  
+
   content = content.substring(0, startIdx) + section + content.substring(endIdx);
   fs.writeFileSync(path, content);
   console.log('Successfully stripped hardcoded dark classes');

@@ -5,6 +5,8 @@
 import React, { useState, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { currentUserHasDatasets } from '@/lib/auth';
+import { MOCK_CURRENT_USER } from '@/lib/mock-data';
 import { 
   Database, 
   FileSpreadsheet, 
@@ -36,13 +38,6 @@ export default function UploadPage() {
   const [datasetName, setDatasetName] = useState('');
   const [selectedSource, setSelectedSource] = useState<SourceType>('csv');
   
-  // DB form states
-  const [dbHost, setDbHost] = useState('');
-  const [dbPort, setDbPort] = useState('');
-  const [dbName, setDbName] = useState('');
-  const [dbUser, setDbUser] = useState('');
-  const [dbPass, setDbPass] = useState('');
-
   // File states
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -73,7 +68,12 @@ export default function UploadPage() {
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       const file = e.dataTransfer.files[0];
       const extension = file.name.split('.').pop()?.toLowerCase();
-      if (extension === 'csv' || extension === 'xlsx' || extension === 'xls') {
+      const isValid = 
+        (selectedSource === 'sql' && ['sql', 'sqlite', 'db', 'dump'].includes(extension || '')) ||
+        (selectedSource === 'nosql' && ['json', 'bson', 'ndjson'].includes(extension || '')) ||
+        (selectedSource === 'csv' && ['csv', 'xlsx', 'xls'].includes(extension || ''));
+
+      if (isValid) {
         setSelectedFile(file);
         setFormError('');
         if (!datasetName) {
@@ -81,7 +81,7 @@ export default function UploadPage() {
           setDatasetName(cleanName.charAt(0).toUpperCase() + cleanName.slice(1));
         }
       } else {
-        setFormError('Please upload a valid CSV or Excel file.');
+        setFormError(`Please upload a valid ${selectedSource === 'sql' ? 'SQL' : selectedSource === 'nosql' ? 'JSON/BSON' : 'CSV/Excel'} file.`);
       }
     }
   };
@@ -119,16 +119,9 @@ export default function UploadPage() {
       return;
     }
 
-    if (selectedSource === 'csv' && !selectedFile) {
-      setFormError('Please select or drop a CSV/Excel file to upload.');
+    if (!selectedFile) {
+      setFormError(`Please select or drop a ${selectedSource === 'sql' ? 'SQL' : selectedSource === 'nosql' ? 'JSON/NoSQL' : 'CSV/Excel'} file to upload.`);
       return;
-    }
-
-    if (selectedSource !== 'csv') {
-      if (!dbHost || !dbPort || !dbName) {
-        setFormError('Please fill out Host, Port, and Database Name.');
-        return;
-      }
     }
 
     // Begin processing
@@ -140,12 +133,8 @@ export default function UploadPage() {
       setSyncStatus('parsing');
       setLogs(prev => [
         ...prev,
-        selectedSource === 'csv'
-          ? `Uploading file: "${selectedFile?.name}" (${(selectedFile!.size / 1024).toFixed(1)} KB)`
-          : `Connecting to database instance ${dbHost}:${dbPort}...`,
-        selectedSource === 'csv'
-          ? 'File upload successful. Parsing tabular records...'
-          : 'Database connection established (read-only mode verified).'
+        `Uploading file: "${selectedFile?.name}" (${(selectedFile!.size / 1024).toFixed(1)} KB)`,
+        'File upload successful. Parsing records...'
       ]);
 
       // Step 2: Schema Inspecting
@@ -155,8 +144,8 @@ export default function UploadPage() {
           ...prev,
           selectedSource === 'csv'
             ? 'CSV parsing completed. Found 1,280 records across 14 columns.'
-            : 'Analyzing database catalog. Found 28 tables, 142 columns.',
-          'Inspecting table schemas and primary key mappings...',
+            : `Parsing ${selectedSource === 'sql' ? 'SQL dump' : 'NoSQL data'} completed. Found multiple collections/tables.`,
+          'Inspecting schema and generating mappings...',
           'Generating natural language vector embeddings for database metadata...'
         ]);
 
@@ -164,7 +153,7 @@ export default function UploadPage() {
         setTimeout(() => {
           setSyncStatus('success');
 
-          const finalName = datasetName || selectedFile?.name || dbName || 'custom_db';
+          const finalName = datasetName || selectedFile?.name || 'custom_db';
           const newId = finalName.toLowerCase().replace(/[^a-z0-9]/g, '_');
           
           const newDataset = {
@@ -193,7 +182,7 @@ export default function UploadPage() {
             ...prev,
             'Optimization indexes created.',
             'Vector schema registered successfully.',
-            'DataChat Workspace is ready for querying!'
+            'PromptQL Workspace is ready for querying!'
           ]);
         }, 1200);
       }, 1000);
@@ -208,11 +197,30 @@ export default function UploadPage() {
       {/* Main Content Layout */}
       <main className="max-w-4xl mx-auto px-4 py-8 sm:py-12 w-full flex-1 flex flex-col gap-8 relative z-10">
         <div className="flex flex-col gap-2">
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Connect Dataset</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Upload Dataset</h1>
           <p className="text-sm text-brand-textMuted font-medium">
-            Select your dataset source, input credentials or upload files, and our semantic indexing engine will handle the rest.
+            Select your dataset type, upload your file, and our semantic indexing engine will handle the rest.
           </p>
         </div>
+
+        {/* "Back to my datasets" banner — shown only when the user already has datasets */}
+        {currentUserHasDatasets(MOCK_CURRENT_USER) && (
+          <Link
+            href="/dashboard"
+            className="flex items-center justify-between p-4 rounded-xl border border-brand-accent/25 bg-brand-accent/5 hover:bg-brand-accent/10 transition-all group"
+          >
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-brand-accent/15 text-brand-accent">
+                <Database className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-brand-text">You already have a database or create database</p>
+                <p className="text-xs text-brand-textMuted font-medium">Go back to your existing workspaces to start chatting.</p>
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 text-brand-accent transition-transform group-hover:translate-x-1 shrink-0" />
+          </Link>
+        )}
 
         {/* Form Container */}
         <form onSubmit={startProcessing} className="space-y-6">
@@ -257,9 +265,9 @@ export default function UploadPage() {
                   }`}>
                     <Server className="h-5.5 w-5.5" />
                   </div>
-                  <span className="text-sm font-bold mb-1">SQL Database</span>
+                  <span className="text-sm font-bold mb-1">SQL File</span>
                   <p className="text-[11px] text-brand-textMuted leading-relaxed font-medium">
-                    Connect PostgreSQL, MySQL, SQLite, or MSSQL.
+                    Upload .sql, .sqlite, or .db files.
                   </p>
                 </button>
 
@@ -283,9 +291,9 @@ export default function UploadPage() {
                   }`}>
                     <Layers className="h-5.5 w-5.5" />
                   </div>
-                  <span className="text-sm font-bold mb-1">NoSQL Database</span>
+                  <span className="text-sm font-bold mb-1">NoSQL File</span>
                   <p className="text-[11px] text-brand-textMuted leading-relaxed font-medium">
-                    Connect MongoDB, DynamoDB, or Document stores.
+                    Upload JSON or BSON collections.
                   </p>
                 </button>
 
@@ -321,137 +329,71 @@ export default function UploadPage() {
           <Card className="border-brand-border bg-brand-card">
             <CardHeader className="pb-4">
               <CardTitle className="text-base font-bold">
-                {selectedSource === 'csv' ? '2. Upload Spreadsheets' : '2. Connection Settings'}
+                2. Upload File
               </CardTitle>
               <CardDescription className="text-xs">
-                {selectedSource === 'csv'
-                  ? 'Drag and drop your spreadsheet or browse local files.'
-                  : 'Enter the database read-only parameters. Credentials are encrypted.'
-                }
+                Drag and drop your file or browse local files.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {selectedSource === 'csv' ? (
-                /* CSV Drag and Drop Zone */
-                <div className="space-y-4">
-                  {selectedFile ? (
-                    /* Selected File View */
-                    <div className="flex items-center justify-between p-4 rounded-xl border border-brand-border bg-brand-input transition-all duration-200">
-                      <div className="flex items-center gap-3 overflow-hidden">
-                        <div className="p-2.5 rounded-lg bg-brand-accent/15 text-brand-accent shrink-0">
-                          <FileCode2 className="h-6 w-6" />
-                        </div>
-                        <div className="overflow-hidden">
-                          <p className="text-sm font-semibold truncate max-w-[200px] sm:max-w-md">
-                            {selectedFile.name}
-                          </p>
-                          <span className="text-xs text-brand-textMuted font-medium block sm:inline">
-                            {(selectedFile.size / 1024).toFixed(1)} KB &bull; Spreadsheet
-                          </span>
-                        </div>
+              {/* Drag and Drop Zone */}
+              <div className="space-y-4">
+                {selectedFile ? (
+                  /* Selected File View */
+                  <div className="flex items-center justify-between p-4 rounded-xl border border-brand-border bg-brand-input transition-all duration-200">
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="p-2.5 rounded-lg bg-brand-accent/15 text-brand-accent shrink-0">
+                        <FileCode2 className="h-6 w-6" />
                       </div>
-                      <button
-                        type="button"
-                        onClick={removeFile}
-                        disabled={syncStatus !== 'idle'}
-                        className="p-2.5 text-brand-textMuted hover:text-red-500 hover:bg-brand-card rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center"
-                      >
-                        <Trash2 className="h-4.5 w-4.5" />
-                      </button>
+                      <div className="overflow-hidden">
+                        <p className="text-sm font-semibold truncate max-w-[200px] sm:max-w-md">
+                          {selectedFile.name}
+                        </p>
+                        <span className="text-xs text-brand-textMuted font-medium block sm:inline">
+                          {(selectedFile.size / 1024).toFixed(1)} KB &bull; File
+                        </span>
+                      </div>
                     </div>
-                  ) : (
-                    /* Active Drag & Drop Area */
-                    <div
-                      onDragEnter={handleDrag}
-                      onDragOver={handleDrag}
-                      onDragLeave={handleDrag}
-                      onDrop={handleDrop}
-                      onClick={triggerFileSelect}
-                      className={`flex flex-col items-center justify-center p-8 min-h-[200px] rounded-xl border-2 border-dashed transition-all cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-brand-accent/30 ${
-                        dragActive
-                          ? 'border-brand-accent bg-brand-accent/5'
-                          : 'border-brand-border bg-brand-input/40 dark:bg-brand-input/20 hover:bg-brand-input/70 dark:hover:bg-brand-input/40 hover:border-brand-border/90'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={removeFile}
+                      disabled={syncStatus !== 'idle'}
+                      className="p-2.5 text-brand-textMuted hover:text-red-500 hover:bg-brand-card rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center"
                     >
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".csv,.xlsx,.xls"
-                        onChange={handleFileSelect}
-                        className="hidden"
-                      />
-                      <UploadCloud className="h-10 w-10 text-brand-textMuted mb-3" />
-                      <p className="text-sm font-semibold text-center mb-1">
-                        Drag and drop file here, or <span className="text-brand-accent hover:underline">browse files</span>
-                      </p>
-                      <span className="text-xs text-brand-textMuted text-center font-medium">
-                        Supports CSV, XLSX, XLS up to 100MB
-                      </span>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                /* Database Connection inputs */
-                <div className="space-y-4">
-                  {/* Host and Port Layout (Stacks on mobile, row on tablet) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="sm:col-span-2">
-                      <Input
-                        label="Database Host Address"
-                        placeholder="e.g. db-instance.c7s.us-east-1.rds.amazonaws.com"
-                        value={dbHost}
-                        onChange={(e) => setDbHost(e.target.value)}
-                        disabled={syncStatus !== 'idle'}
-                        className="min-h-[44px]"
-                      />
-                    </div>
-                    <div>
-                      <Input
-                        label="Port"
-                        placeholder={selectedSource === 'sql' ? '5432' : '27017'}
-                        value={dbPort}
-                        onChange={(e) => setDbPort(e.target.value)}
-                        disabled={syncStatus !== 'idle'}
-                        className="min-h-[44px]"
-                      />
-                    </div>
+                      <Trash2 className="h-4.5 w-4.5" />
+                    </button>
                   </div>
-
-                  {/* Schema DB Name and User Name (Stacks on mobile, row on tablet) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <Input
-                      label="Database Name"
-                      placeholder="e.g. production_sales_db"
-                      value={dbName}
-                      onChange={(e) => setDbName(e.target.value)}
-                      disabled={syncStatus !== 'idle'}
-                      className="min-h-[44px]"
+                ) : (
+                  /* Active Drag & Drop Area */
+                  <div
+                    onDragEnter={handleDrag}
+                    onDragOver={handleDrag}
+                    onDragLeave={handleDrag}
+                    onDrop={handleDrop}
+                    onClick={triggerFileSelect}
+                    className={`flex flex-col items-center justify-center p-8 min-h-[200px] rounded-xl border-2 border-dashed transition-all cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-brand-accent/30 ${
+                      dragActive
+                        ? 'border-brand-accent bg-brand-accent/5'
+                        : 'border-brand-border bg-brand-input/40 dark:bg-brand-input/20 hover:bg-brand-input/70 dark:hover:bg-brand-input/40 hover:border-brand-border/90'
+                    }`}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept={selectedSource === 'sql' ? '.sql,.sqlite,.db' : selectedSource === 'nosql' ? '.json,.bson' : '.csv,.xlsx,.xls'}
+                      onChange={handleFileSelect}
+                      className="hidden"
                     />
-                    <Input
-                      label="Read-Only User"
-                      placeholder="e.g. datachat_ro"
-                      value={dbUser}
-                      onChange={(e) => setDbUser(e.target.value)}
-                      disabled={syncStatus !== 'idle'}
-                      className="min-h-[44px]"
-                    />
+                    <UploadCloud className="h-10 w-10 text-brand-textMuted mb-3" />
+                    <p className="text-sm font-semibold text-center mb-1">
+                      Drag and drop file here, or <span className="text-brand-accent hover:underline">browse files</span>
+                    </p>
+                    <span className="text-xs text-brand-textMuted text-center font-medium">
+                      Supports {selectedSource === 'sql' ? 'SQL, SQLite, DB' : selectedSource === 'nosql' ? 'JSON, BSON' : 'CSV, XLSX, XLS'}
+                    </span>
                   </div>
-
-                  {/* Password Input */}
-                  <div className="relative">
-                    <Input
-                      label="Connection Password"
-                      type="password"
-                      placeholder="••••••••••••••"
-                      value={dbPass}
-                      onChange={(e) => setDbPass(e.target.value)}
-                      disabled={syncStatus !== 'idle'}
-                      className="pr-10 min-h-[44px]"
-                    />
-                    <KeyRound className="absolute right-3.5 top-[39px] h-4.5 w-4.5 text-brand-textMuted/40 pointer-events-none" />
-                  </div>
-                </div>
-              )}
+                )}
+              </div>
             </CardContent>
             <CardFooter className="pb-6 pt-2 flex flex-col gap-4">
               {formError && (
@@ -463,7 +405,7 @@ export default function UploadPage() {
 
               {syncStatus === 'idle' && (
                 <Button type="submit" variant="primary" className="w-full flex items-center justify-center gap-2 min-h-[44px]">
-                  {selectedSource === 'csv' ? 'Analyze & Upload Dataset' : 'Test Connection & Index'}
+                  Analyze & Upload Dataset
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               )}
