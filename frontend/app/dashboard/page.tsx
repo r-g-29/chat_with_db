@@ -138,29 +138,29 @@ export default function DashboardPage() {
                   <div className="h-9 w-9 rounded-xl bg-brand-accent/15 flex items-center justify-center text-brand-accent mb-4">
                     <Plus className="h-5 w-5" />
                   </div>
-                  <h4 className="text-sm font-bold mb-1 group-hover:text-brand-accent transition-colors">Connect New Database</h4>
-                  <p className="text-xs text-brand-textMuted leading-relaxed font-semibold">Connect PostgreSQL, MySQL, Parquet or upload CSV logs.</p>
+                  <h4 className="text-sm font-bold mb-1 group-hover:text-brand-accent transition-colors">Upload New Dataset</h4>
+                  <p className="text-xs text-brand-textMuted leading-relaxed font-semibold">Upload SQL dumps, JSON/BSON, Parquet or CSV logs.</p>
                 </div>
                 <div className="flex items-center gap-1 text-[11px] font-bold text-brand-accent mt-4">
-                  Go to connection panel <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-1" />
+                  Go to upload panel <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-1" />
                 </div>
               </div>
             </Link>
 
-            <a href="https://github.com" target="_blank" rel="noreferrer" className="block group">
+            <Link href="/create-dataset" className="block group">
               <div className="p-5 rounded-2xl border border-brand-border bg-brand-card hover:bg-brand-input hover:border-brand-accent/40 text-left transition-all h-full flex flex-col justify-between group-hover:scale-[1.01]">
                 <div>
                   <div className="h-9 w-9 rounded-xl bg-brand-accentViolet/15 flex items-center justify-center text-brand-accentViolet mb-4">
-                    <Server className="h-5 w-5" />
+                    <Sparkles className="h-5 w-5" />
                   </div>
-                  <h4 className="text-sm font-bold mb-1 group-hover:text-brand-accentViolet transition-colors">Documentation & Schema</h4>
-                  <p className="text-xs text-brand-textMuted leading-relaxed font-semibold">Learn how PromptQL parses natural language questions into database queries.</p>
+                  <h4 className="text-sm font-bold mb-1 group-hover:text-brand-accentViolet transition-colors">Create Dataset</h4>
+                  <p className="text-xs text-brand-textMuted leading-relaxed font-semibold">Use our AI or connect your existing schema to start chatting with your data.</p>
                 </div>
                 <div className="flex items-center gap-1 text-[11px] font-bold text-brand-accentViolet mt-4">
-                  Open documentation docs <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-1" />
+                  Go to create dataset panel <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-1" />
                 </div>
               </div>
-            </a>
+            </Link>
           </div>
         </main>
 

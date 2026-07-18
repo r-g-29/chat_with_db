@@ -27,6 +27,7 @@ import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { Navbar } from '@/components/Navbar';
 import { DashboardSidebar, mockDatasets, Dataset } from '@/components/DashboardSidebar';
+import { getAllUserDatasets, MOCK_CURRENT_USER } from '@/lib/mock-data';
 
 // Seeded schemas for each dataset
 const datasetSchemas: Record<string, Array<{ column: string; type: string }>> = {
@@ -204,26 +205,16 @@ export default function ChatPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const stored = localStorage.getItem('promptql_datasets');
-    let list: Dataset[] = [];
-    if (stored) {
-      try {
-        list = JSON.parse(stored);
-      } catch (err) {}
-    }
-    setDatasets(list);
-    
-    let found = list.find((d) => d.id === datasetId);
+    // Load all datasets the user owns (seed + localStorage)
+    const allDatasets = getAllUserDatasets(MOCK_CURRENT_USER);
+    setDatasets(allDatasets as Dataset[]);
+
+    const found = allDatasets.find((d) => d.id === datasetId);
     if (!found) {
       router.push('/dashboard');
       return;
     }
-    
-    if (found) {
-      setCurrentDataset(found);
-    } else {
-      router.push('/dashboard');
-    }
+    setCurrentDataset(found as Dataset);
     setIsLoading(false);
   }, [datasetId, router]);
 
