@@ -1,47 +1,24 @@
-# Environments
-.env
-.venv
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
+# Node
+node_modules/
+**/node_modules/
 
-# IDEs
-.vscode/
-.idea/
-*.swp
-*.swo
+# Next.js
+.next/
+**/.next/
+out/
 
 # Python
+venv/
+.venv/
+env/
 __pycache__/
-*.py[cod]
-*$py.class
-*.so
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
+**/__pycache__/
+*.pyc
 
-# Logs and databases
+# Logs
 *.log
-*.sqlite
-*.db
-*.sqlite3
+audit.log
 
-# Project specific
-test_out.txt
-dummy.csv
+# Environment
+.env
+.env.local
