@@ -273,7 +273,7 @@ async def process_chat_flow(
             row_count=None
         )
         
-    # 6. Handle non-destructive INSERT query
+    # 6. Handle non-destructive INSERT query — execute immediately against the real DB
     if query_type == "INSERT":
         log_audit(
             "Query execution immediate",
@@ -284,16 +284,31 @@ async def process_chat_flow(
             confirmation_token=None,
             executed_immediately=True
         )
-        
+
+        # Strip trailing semicolon (same as SELECT path)
+        clean_query = generated_query.strip().rstrip(';') if isinstance(generated_query, str) else generated_query
+
+        if dataset_id == "direct":
+            # No real DB in direct/dev mode — simulate success
+            row_count = 1
+        else:
+            exec_res = execute_query(
+                dataset_id=dataset_id,
+                query=clean_query,
+                engine=engine,
+                auth_token=auth_token
+            )
+            row_count = exec_res.get("row_count", 1)
+
         return ChatResponse(
             answer=explanation,
-            query=generated_query,
+            query=clean_query,
             query_type=query_type,
             engine=engine,
             requires_confirmation=False,
             confirmation_token=None,
             results=None,
-            row_count=1
+            row_count=row_count
         )
         
     # 7. Handle non-destructive SELECT query (execution via integration seam)
