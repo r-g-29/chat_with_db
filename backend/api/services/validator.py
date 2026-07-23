@@ -2,7 +2,7 @@ import sqlglot
 import sqlglot.expressions as exp
 import json
 import re
-from typing import Tuple, Optional
+from typing import Tuple, Optional, Union, Dict, Any
 from schemas import DatasetSchema
 
 def validate_sql_query(query: str, engine: str, schema: DatasetSchema) -> Tuple[bool, str]:
@@ -111,73 +111,76 @@ def validate_sql_query(query: str, engine: str, schema: DatasetSchema) -> Tuple[
         return False, f"Validation Error: {str(e)}"
 
 
-def validate_mongo_query(query: str, schema: DatasetSchema) -> Tuple[bool, str]:
+def validate_mongo_query(query: Union[str, dict], schema: DatasetSchema) -> Tuple[bool, str]:
     """
-    Validates a MongoDB query against a schema.
-    Supports parsing:
-    1. Shell-style commands (e.g. db.customers.find({ "email": "a@b.com" }))
-    2. Raw JSON commands (e.g. { "find": "customers", "filter": { "email": "a@b.com" } })
+    Validates a MongoDB query (either a shell-like string or a BSON dictionary).
     Rejects query if it references system collections/admin database or fields not in schema.
     """
-    query_lower = query.lower()
-    # Check for references to system. collections or admin database/commands
-    if "system." in query_lower or "siblingdb" in query_lower or "getdb" in query_lower:
-        return False, "Access to system databases or collections is restricted."
+    if isinstance(query, str):
+        query_lower = query.lower()
+        # Check for references to system. collections or admin database/commands
+        if "system." in query_lower or "siblingdb" in query_lower or "getdb" in query_lower:
+            return False, "Access to system databases or collections is restricted."
+        clean_query = query.strip()
+    else:
+        clean_query = query
 
     collection_name = None
     fields_referenced = set()
     
-    clean_query = query.strip()
-    
-    # 1. Check for shell-style commands: db.<collection>.<method>(...)
-    shell_match = re.match(r'^db\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\((.*)\)$', clean_query, re.DOTALL)
-    if shell_match:
-        collection_name = shell_match.group(1).lower()
-        args_str = shell_match.group(3)
-        # Extract field names using regex (e.g., "field": or 'field': or field:)
-        # We use a negative lookbehind for $ to avoid matching MongoDB operators like $gt
-        field_matches = re.findall(r'(?:["\']([a-zA-Z0-9_.]+)["\']|(?<!\$)\b([a-zA-Z0-9_.]+)\b)\s*:', args_str)
-        for m in field_matches:
-            key = m[0] or m[1]
-            if key and not key.startswith('$'):
-                root_key = key.split('.')[0]
-                fields_referenced.add(root_key.lower())
-    else:
-        # 2. Try to parse as JSON command
-        try:
-            query_json = json.loads(clean_query)
-            if isinstance(query_json, dict):
-                # Common MongoDB keys
-                collection_name = (
-                    query_json.get("collection") 
-                    or query_json.get("find") 
-                    or query_json.get("aggregate")
-                    or query_json.get("update")
-                    or query_json.get("delete")
-                )
-                
-                # Recursively extract keys
-                def extract_keys(obj):
-                    keys = set()
-                    if isinstance(obj, dict):
-                        for k, v in obj.items():
-                            if not k.startswith("$"): # Ignore MongoDB operators ($match, $gt)
-                                root_k = k.split('.')[0]
-                                keys.add(root_k.lower())
-                            keys.update(extract_keys(v))
-                    elif isinstance(obj, list):
-                        for item in obj:
-                            keys.update(extract_keys(item))
-                    return keys
-                
-                fields_referenced = extract_keys(query_json)
-                # Discard command keys
-                for key in ["collection", "find", "aggregate", "update", "delete", "pipeline", "filter", "updates", "deletes"]:
-                    fields_referenced.discard(key)
-        except json.JSONDecodeError:
-            # If not parseable as JSON, do a simple text-based boundary check
-            pass
-            
+    if isinstance(clean_query, str):
+        # 1. Check for shell-style commands: db.<collection>.<method>(...)
+        shell_match = re.match(r'^db\.([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\((.*)\)$', clean_query, re.DOTALL)
+        if shell_match:
+            collection_name = shell_match.group(1).lower()
+            args_str = shell_match.group(3)
+            # Extract field names using regex (e.g., "field": or 'field': or field:)
+            # We use a negative lookbehind for $ to avoid matching MongoDB operators like $gt
+            field_matches = re.findall(r'(?:["\']([a-zA-Z0-9_.]+)["\']|(?<!\$)\b([a-zA-Z0-9_.]+)\b)\s*:', args_str)
+            for m in field_matches:
+                key = m[0] or m[1]
+                if key and not key.startswith('$'):
+                    root_key = key.split('.')[0]
+                    fields_referenced.add(root_key.lower())
+        else:
+            # 2. Try to parse as JSON command
+            try:
+                query_json = json.loads(clean_query)
+                if isinstance(query_json, dict):
+                    clean_query = query_json
+            except json.JSONDecodeError:
+                # If not parseable as JSON, do a simple text-based boundary check
+                pass
+
+    if isinstance(clean_query, dict):
+        query_json = clean_query
+        # Common MongoDB keys
+        collection_name = (
+            query_json.get("collection") 
+            or query_json.get("find") 
+            or query_json.get("aggregate")
+            or query_json.get("update")
+            or query_json.get("delete")
+        )
+        
+        # Recursively extract keys
+        def extract_keys(obj):
+            keys = set()
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if not k.startswith("$"): # Ignore MongoDB operators ($match, $gt)
+                        root_k = k.split('.')[0]
+                        keys.add(root_k.lower())
+                    keys.update(extract_keys(v))
+            elif isinstance(obj, list):
+                for item in obj:
+                    keys.update(extract_keys(item))
+            return keys
+        
+        fields_referenced = extract_keys(query_json)
+        # Discard command keys
+        for key in ["collection", "find", "aggregate", "update", "delete", "pipeline", "filter", "updates", "deletes"]:
+            fields_referenced.discard(key)
     # Build schema mappings
     schema_collections = {}
     all_schema_fields = set()
@@ -205,7 +208,7 @@ def validate_mongo_query(query: str, schema: DatasetSchema) -> Tuple[bool, str]:
     return True, ""
 
 
-def validate_query(query: str, engine: str, schema: DatasetSchema) -> Tuple[bool, str]:
+def validate_query(query: Union[str, dict], engine: str, schema: DatasetSchema) -> Tuple[bool, str]:
     """
     Dispatcher function to validate queries based on the database engine.
     """
@@ -221,10 +224,22 @@ def validate_query(query: str, engine: str, schema: DatasetSchema) -> Tuple[bool
         return False, f"Unsupported database engine '{engine}'."
 
 
-def classify_query(query: str, engine: str) -> Optional[str]:
+def classify_query(query: Union[str, dict], engine: str) -> Optional[str]:
     """
     Classifies the query type (SELECT, INSERT, UPDATE, DELETE) based on its AST or structure.
     """
+    if isinstance(query, dict):
+        if engine == "mongo":
+            if "find" in query or "aggregate" in query:
+                return "SELECT"
+            if "insert" in query:
+                return "INSERT"
+            if "update" in query:
+                return "UPDATE"
+            if "delete" in query:
+                return "DELETE"
+        return "SELECT" # default fallback
+
     if engine in ("postgres", "duckdb"):
         try:
             dialect = "postgres" if engine == "postgres" else "duckdb"

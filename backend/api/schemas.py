@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Optional, Literal, Dict, Any
+from typing import List, Optional, Literal, Dict, Any, Union
 
 # Enums/Literals from API Contract
 EngineType = Literal["postgres", "mongo", "duckdb"]
@@ -47,7 +47,7 @@ class ConfirmRequest(BaseModel):
 # Success Responses matching API Contract
 class ChatResponse(BaseModel):
     answer: str
-    query: Optional[str] = None
+    query: Optional[Union[str, Dict[str, Any]]] = None
     query_type: Optional[QueryType] = None
     engine: Optional[EngineType] = None
     requires_confirmation: bool = False

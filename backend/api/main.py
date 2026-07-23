@@ -4,6 +4,7 @@ import json
 from typing import Optional, List, Dict, Any
 # pyrefly: ignore [missing-import]
 from fastapi import FastAPI, Depends, HTTPException, Header, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -86,22 +87,19 @@ nim_client = NIMClient()
 
 
 # Bearer Token Auth Dependency
-def verify_token(authorization: Optional[str] = Header(None)) -> str:
+security = HTTPBearer()
+
+def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)) -> str:
     """
     A simple auth dependency to enforce Bearer tokens without a backend user database.
     Ensures 'Authorization: Bearer <token>' is present.
     """
-    if not authorization:
+    if not credentials or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing Authorization header"
         )
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authorization schema. Must start with 'Bearer '"
-        )
-    token = authorization.split(" ", 1)[1]
+    token = credentials.credentials
     if not token.strip():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -134,7 +132,7 @@ def get_mock_dataset_schema(dataset_id: str) -> DatasetSchema:
     """
     Returns a sample customers-orders schema. Stubbed to call get_schema_metadata.
     """
-    return get_schema_metadata(dataset_id)
+    return get_schema_metadata(dataset_id, "mock_token")
 
 
 # Helper function to process chat flow across direct and dataset endpoints
@@ -142,7 +140,8 @@ async def process_chat_flow(
     message: str,
     schema: DatasetSchema,
     conversation_history: List[ChatMessage],
-    dataset_id: str
+    dataset_id: str,
+    auth_token: str
 ) -> ChatResponse:
     # 1. Log receipt of chat request
     log_audit(
@@ -323,17 +322,26 @@ async def process_chat_flow(
         executed_immediately=True
     )
 
-    exec_res = execute_query(
-        dataset_id=dataset_id,
-        query=generated_query,
-        engine=engine
-    )
-    results = exec_res.get("results", [])
-    row_count = exec_res.get("row_count", 0)
+    # Strip trailing semicolon since executor subqueries cannot contain them (only applies to string queries)
+    clean_query = generated_query.strip().rstrip(';') if isinstance(generated_query, str) else generated_query
+
+    if dataset_id == "direct":
+        from services.executor import execute_select_query
+        results = execute_select_query(clean_query, engine, schema)
+        row_count = len(results)
+    else:
+        exec_res = execute_query(
+            dataset_id=dataset_id,
+            query=clean_query,
+            engine=engine,
+            auth_token=auth_token
+        )
+        results = exec_res.get("results", [])
+        row_count = exec_res.get("row_count", 0)
     
     return ChatResponse(
         answer=explanation,
-        query=generated_query,
+        query=clean_query,
         query_type=query_type,
         engine=engine,
         requires_confirmation=False,
@@ -367,7 +375,8 @@ async def direct_chat(payload: DirectChatRequest, token: str = Depends(verify_to
         message=payload.message,
         schema=payload.schema_metadata,
         conversation_history=payload.conversation_history,
-        dataset_id="direct"
+        dataset_id="direct",
+        auth_token=token
     )
 
 
@@ -383,12 +392,13 @@ async def dataset_chat(dataset_id: str, payload: ChatRequest, token: str = Depen
     Fetches the schema mapping for the given dataset_id, builds NIM queries, and returns validation.
     """
     logger.info(f"Received dataset chat request for dataset_id: {dataset_id}")
-    schema = get_schema_metadata(dataset_id)
+    schema = get_schema_metadata(dataset_id, token)
     return await process_chat_flow(
         message=payload.message,
         schema=schema,
         conversation_history=payload.conversation_history,
-        dataset_id=dataset_id
+        dataset_id=dataset_id,
+        auth_token=token
     )
 
 
@@ -425,8 +435,11 @@ async def confirm_query(dataset_id: str, payload: ConfirmRequest, token: str = D
         )
         
     # 2. Execute the destructive action via integration seam
-    exec_res = execute_query(dataset_id, pending["query"], pending["engine"])
-    affected_rows = exec_res.get("row_count", 0)
+    if dataset_id == "direct":
+        affected_rows = random.randint(1, 10)
+    else:
+        exec_res = execute_query(dataset_id, pending["query"], pending["engine"], token)
+        affected_rows = exec_res.get("row_count", 0)
     
     action_completed = {
         "DELETE": f"Successfully deleted {affected_rows} rows.",

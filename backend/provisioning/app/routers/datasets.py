@@ -206,6 +206,45 @@ async def get_dataset_schema(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# POST /datasets/{dataset_id}/execute
+# ─────────────────────────────────────────────────────────────────────────────
+from pydantic import BaseModel
+from typing import Union, Any
+
+class ExecuteRequest(BaseModel):
+    query: Union[str, dict]
+    engine: str
+
+@router.post(
+    "/{dataset_id}/execute",
+    summary="Internal endpoint to execute a query against a dataset",
+)
+async def execute_dataset_query(
+    dataset_id: str,
+    payload: ExecuteRequest,
+    user_id: str = Depends(get_current_user),
+    supabase: AsyncClient = Depends(get_supabase),
+) -> list[dict[str, Any]]:
+    from app.services.execution import execute_query
+    
+    writer = SupabaseWriter(supabase)
+    dataset_row = await writer.get_dataset(dataset_id, user_id)
+    if dataset_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Dataset not found or you do not have permission.",
+        )
+        
+    try:
+        results = await execute_query(dataset_id, payload.query, supabase)
+        return results
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # DELETE /datasets/{dataset_id}
 # ─────────────────────────────────────────────────────────────────────────────
 @router.delete(
