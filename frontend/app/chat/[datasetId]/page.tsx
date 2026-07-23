@@ -518,8 +518,27 @@ export default function ChatPage() {
             </Button>
           </header>
 
+<<<<<<< Updated upstream
           {/* Chat Messages Log list */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 pb-24">
+=======
+          {/* Chat Messages Log */}
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-6">
+
+            {/* Empty state */}
+            {messages.length === 0 && !isTyping && (
+              <div className="h-full flex flex-col items-center justify-center text-center p-8 gap-3">
+                <div className="h-14 w-14 rounded-full bg-brand-accent/10 border border-brand-accent/20 flex items-center justify-center">
+                  <Sparkles className="h-7 w-7 text-brand-accent opacity-60" />
+                </div>
+                <h3 className="text-sm font-bold text-brand-text">Start a conversation</h3>
+                <p className="text-xs text-brand-textMuted max-w-sm leading-relaxed">
+                  Ask a question about <span className="font-semibold text-brand-text">{currentDataset.name}</span> in plain English. For example: "Show me the top 5 records by value" or "How many rows are in each table?"
+                </p>
+              </div>
+            )}
+
+>>>>>>> Stashed changes
             {messages.map((msg) => {
               const isUser = msg.sender === 'user';
               if (isUser) {
@@ -612,9 +631,27 @@ export default function ChatPage() {
             <div ref={messagesEndRef} />
           </div>
 
+<<<<<<< Updated upstream
           {/* Bottom Fixed Message input panel */}
           <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-brand-border bg-brand-card/80 backdrop-blur-md select-none shrink-0">
             <form onSubmit={handleSend} className="max-w-4xl mx-auto flex items-center gap-2">
+=======
+          {/* Bottom Message Input Panel */}
+          <div className="border-t border-brand-border bg-brand-card/80 backdrop-blur-md select-none shrink-0">
+            {/* Chat error banner */}
+            {chatError && (
+              <div className="px-4 pt-3">
+                <div className="flex items-center gap-2.5 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-500 dark:text-red-400 text-xs font-semibold">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span className="flex-1">{chatError}</span>
+                  <button onClick={() => setChatError('')} className="focus:outline-none hover:opacity-70">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+            <form onSubmit={handleSend} className="p-4 max-w-4xl mx-auto flex items-center gap-2">
+>>>>>>> Stashed changes
               <Input
                 placeholder={isRecording ? "Listening to audio query..." : "Ask a question about your data..."}
                 value={inputValue}
