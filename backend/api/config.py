@@ -11,7 +11,7 @@ load_dotenv(dotenv_path=env_path)
 class Settings(BaseSettings):
     nvidia_api_key: str = os.getenv("NVIDIA_API_KEY", "")
     nvidia_model: str = os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3-ultra-550b-a55b")
- bhavesh
+
  Updated upstream
 
     groq_api_key: str = os.getenv("GROQ_API_KEY", "")
