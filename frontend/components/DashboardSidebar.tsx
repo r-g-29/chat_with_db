@@ -165,7 +165,7 @@ export function DashboardSidebar({ activeDatasetId, onCloseMobile }: DashboardSi
     const f = format.toLowerCase();
     switch (f) {
       case 'csv':        return <Badge variant="secondary"  className="text-[9px] px-1.5 py-0 select-none">CSV</Badge>;
-      case 'parquet':    return <Badge variant="outline"    className="text-[9px] px-1.5 py-0 border-brand-accentViolet/30 text-brand-accentViolet select-none">Parquet</Badge>;
+      case 'parquet':    return <Badge variant="secondary"    className="text-[9px] px-1.5 py-0 border-brand-accentViolet/30 text-brand-accentViolet select-none">Parquet</Badge>;
       case 'postgresql': return <Badge variant="default"   className="text-[9px] px-1.5 py-0 bg-blue-500/10   text-blue-400   border-blue-500/20 select-none">Postgres</Badge>;
       case 'mysql':      return <Badge variant="default"   className="text-[9px] px-1.5 py-0 bg-amber-500/10  text-amber-500  border-amber-500/20 select-none">MySQL</Badge>;
       case 'sql':        return <Badge variant="default"   className="text-[9px] px-1.5 py-0 bg-sky-500/10    text-sky-400    border-sky-500/20 select-none">SQL</Badge>;

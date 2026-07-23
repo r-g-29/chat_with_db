@@ -208,7 +208,7 @@ function ChatPageContent() {
     // 2. Build conversation history for the request (last 10 turns max)
     const updatedHistory: ConversationTurn[] = [
       ...conversationHistory,
-      { role: 'user', content: userText },
+      { role: 'user' as const, content: userText },
     ].slice(-10);
 
     try {
@@ -242,7 +242,7 @@ function ChatPageContent() {
         // Update history with assistant answer
         setConversationHistory([
           ...updatedHistory,
-          { role: 'assistant', content: aiMsg.answer! },
+          { role: 'assistant' as const, content: aiMsg.answer! },
         ].slice(-10));
       } else {
         // Standard response
@@ -259,7 +259,7 @@ function ChatPageContent() {
         // Update history
         setConversationHistory([
           ...updatedHistory,
-          { role: 'assistant', content: response.answer ?? '' },
+          { role: 'assistant' as const, content: response.answer ?? '' },
         ].slice(-10));
       }
     } catch (err: any) {
@@ -527,7 +527,7 @@ function ChatPageContent() {
                 <span className="text-sm font-extrabold truncate text-brand-text">
                   {currentDataset.name}
                 </span>
-                <Badge variant="outline" className="text-[9px] font-semibold px-2 py-0 border-brand-accent/20 text-brand-accent uppercase shrink-0">
+                <Badge variant="secondary" className="text-[9px] font-semibold px-2 py-0 border-brand-accent/20 text-brand-accent uppercase shrink-0">
                   {currentDataset.format}
                 </Badge>
               </div>
@@ -683,11 +683,10 @@ function ChatPageContent() {
                 type="button"
                 onClick={toggleRecording}
                 variant={isRecording ? 'primary' : 'secondary'}
-                className={`rounded-full w-11 h-11 shrink-0 p-0 flex items-center justify-center transition-all ${
-                  isRecording
-                    ? 'bg-red-500 hover:bg-red-600 border-transparent animate-pulse text-white shadow-lg shadow-red-500/20'
-                    : 'bg-brand-input hover:bg-brand-border text-brand-textMuted hover:text-brand-text border border-brand-border'
-                }`}
+                className={`rounded-full w-11 h-11 shrink-0 p-0 flex items-center justify-center transition-all ${isRecording
+                  ? 'bg-red-500 hover:bg-red-600 border-transparent animate-pulse text-white shadow-lg shadow-red-500/20'
+                  : 'bg-brand-input hover:bg-brand-border text-brand-textMuted hover:text-brand-text border border-brand-border'
+                  }`}
                 disabled={isTyping}
                 title={isRecording ? 'Stop Recording' : 'Record Audio Query'}
               >
@@ -735,11 +734,10 @@ function TabbedResponse({ msgId, sql, results, rowCount, copied, onCopy }: Tabbe
         {sql && (
           <button
             onClick={() => setActiveTab('query')}
-            className={`flex-1 sm:flex-initial px-4 py-2.5 border-b-2 text-center transition-all ${
-              activeTab === 'query'
-                ? 'border-brand-accent text-brand-accent bg-brand-accent/[0.02]'
-                : 'border-transparent text-brand-textMuted hover:text-brand-text'
-            }`}
+            className={`flex-1 sm:flex-initial px-4 py-2.5 border-b-2 text-center transition-all ${activeTab === 'query'
+              ? 'border-brand-accent text-brand-accent bg-brand-accent/[0.02]'
+              : 'border-transparent text-brand-textMuted hover:text-brand-text'
+              }`}
           >
             SQL Query
           </button>
@@ -747,11 +745,10 @@ function TabbedResponse({ msgId, sql, results, rowCount, copied, onCopy }: Tabbe
         {results && results.length > 0 && (
           <button
             onClick={() => setActiveTab('results')}
-            className={`flex-1 sm:flex-initial px-4 py-2.5 border-b-2 text-center transition-all ${
-              activeTab === 'results'
-                ? 'border-brand-accent text-brand-accent bg-brand-accent/[0.02]'
-                : 'border-transparent text-brand-textMuted hover:text-brand-text'
-            }`}
+            className={`flex-1 sm:flex-initial px-4 py-2.5 border-b-2 text-center transition-all ${activeTab === 'results'
+              ? 'border-brand-accent text-brand-accent bg-brand-accent/[0.02]'
+              : 'border-transparent text-brand-textMuted hover:text-brand-text'
+              }`}
           >
             Data Results ({displayCount})
           </button>
