@@ -226,8 +226,9 @@ function LoginPageContent() {
       } else {
         // ── LOGIN ───────────────────────────────────────────────────────────
         const result = await authLogin(email, password);
+        // Call login() to update AuthContext — the useEffect above watching
+        // isAuthenticated will handle the redirect to /dashboard automatically.
         login(result.token, result.user_id);
-        router.push('/dashboard');
       }
     } catch (err: any) {
       const code = err?.code ?? '';
