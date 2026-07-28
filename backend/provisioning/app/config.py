@@ -46,7 +46,13 @@ class Settings(BaseSettings):
 
     # ── App ───────────────────────────────────────────────────────────────────
     app_env: str = "development"
-    secret_key: str = "change-me-in-production"
+    secret_key: str = ""  # MUST be set in production (never use a default)
+
+    # ── CORS ──────────────────────────────────────────────────────────────────
+    allowed_origins: str = ""  # comma-separated list of allowed origins
+
+    # ── Service-to-service auth ───────────────────────────────────────────────
+    internal_execute_key: str = ""  # shared secret between API ↔ Provisioning
     log_level: str = "INFO"
 
     # ── Credential encryption ─────────────────────────────────────────────────
@@ -63,4 +69,11 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     """Return a cached Settings singleton (loaded once at startup)."""
-    return Settings()
+    s = Settings()
+    # Fail-fast: refuse to start in production with an empty secret key
+    if s.app_env == "production" and not s.secret_key:
+        raise RuntimeError(
+            "SECRET_KEY must be set in production. "
+            "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(32))\""
+        )
+    return s

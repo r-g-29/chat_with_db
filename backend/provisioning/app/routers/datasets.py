@@ -25,10 +25,15 @@ from fastapi import (
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
+    Request,
     UploadFile,
     status,
 )
+
+from app.main import limiter
+from app.config import get_settings
 from supabase import AsyncClient
 
 from app.db.supabase import get_supabase
@@ -75,7 +80,9 @@ _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
     response_model=DatasetCreateResponse,
     summary="Upload a file and provision a tenant database",
 )
+@limiter.limit("10/minute")
 async def create_dataset(
+    request: Request,
     background_tasks: BackgroundTasks,
     file: Annotated[UploadFile, File(description="SQL dump, CSV, XLSX, or MongoDB JSON export")],
     db_type: Annotated[DbType, Form(description="'sql' | 'nosql' | 'csv'")],
@@ -146,7 +153,9 @@ async def create_dataset(
     response_model=DatasetListResponse,
     summary="List all datasets for the current user",
 )
+@limiter.limit("30/minute")
 async def list_datasets(
+    request: Request,
     user_id: str = Depends(get_current_user),
     supabase: AsyncClient = Depends(get_supabase),
 ) -> DatasetListResponse:
@@ -165,7 +174,9 @@ async def list_datasets(
     response_model=DatasetStatusResponse,
     summary="Poll ingestion status for a dataset",
 )
+@limiter.limit("30/minute")
 async def get_dataset_status(
+    request: Request,
     dataset_id: str,
     user_id: str = Depends(get_current_user),
     supabase: AsyncClient = Depends(get_supabase),
@@ -189,7 +200,9 @@ async def get_dataset_status(
     response_model=SchemaMetaResponse,
     summary="Fetch the extracted schema metadata for a dataset",
 )
+@limiter.limit("30/minute")
 async def get_dataset_schema(
+    request: Request,
     dataset_id: str,
     user_id: str = Depends(get_current_user),
     supabase: AsyncClient = Depends(get_supabase),
@@ -219,12 +232,23 @@ class ExecuteRequest(BaseModel):
     "/{dataset_id}/execute",
     summary="Internal endpoint to execute a query against a dataset",
 )
+@limiter.limit("20/minute")
 async def execute_dataset_query(
+    request: Request,
     dataset_id: str,
     payload: ExecuteRequest,
+    x_internal_key: str | None = Header(None, alias="X-Internal-Key"),
     user_id: str = Depends(get_current_user),
     supabase: AsyncClient = Depends(get_supabase),
 ) -> list[dict[str, Any]]:
+    # Fix #7: Validate internal API key — only the API service may call /execute
+    settings = get_settings()
+    if settings.internal_execute_key:
+        if not x_internal_key or x_internal_key != settings.internal_execute_key:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: invalid or missing internal key.",
+            )
     from app.services.execution import execute_query
     
     writer = SupabaseWriter(supabase)
@@ -252,7 +276,9 @@ async def execute_dataset_query(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a dataset, tearing down its infrastructure",
 )
+@limiter.limit("10/minute")
 async def delete_dataset(
+    request: Request,
     dataset_id: str,
     user_id: str = Depends(get_current_user),
     supabase: AsyncClient = Depends(get_supabase),

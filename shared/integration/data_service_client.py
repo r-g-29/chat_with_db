@@ -14,12 +14,29 @@ def _get_base_url():
     url = os.environ.get("DATA_SERVICE_BASE_URL", "http://localhost:8001")
     return url.rstrip('/')
 
+def _get_internal_key():
+    """Return the shared internal API key for service-to-service auth."""
+    return os.environ.get("INTERNAL_EXECUTE_KEY", "")
+
+def _build_headers(auth_token: str, content_type: str = None) -> dict:
+    """Build request headers with auth and optional internal key."""
+    headers = {
+        "Authorization": f"Bearer {auth_token}",
+        "Accept": "application/json",
+    }
+    if content_type:
+        headers["Content-Type"] = content_type
+
+    # Fix #7: Include internal API key for service-to-service auth
+    internal_key = _get_internal_key()
+    if internal_key:
+        headers["X-Internal-Key"] = internal_key
+
+    return headers
+
 def get_schema_metadata(dataset_id: str, auth_token: str) -> dict:
     url = f"{_get_base_url()}/datasets/{dataset_id}/schema"
-    req = urllib.request.Request(url, headers={
-        "Authorization": f"Bearer {auth_token}",
-        "Accept": "application/json"
-    })
+    req = urllib.request.Request(url, headers=_build_headers(auth_token))
     
     try:
         with urllib.request.urlopen(req, timeout=15.0) as response:
@@ -41,11 +58,11 @@ def execute_query(dataset_id: str, query: str, engine: str, auth_token: str) -> 
         "engine": engine
     }).encode('utf-8')
     
-    req = urllib.request.Request(url, data=data, headers={
-        "Authorization": f"Bearer {auth_token}",
-        "Content-Type": "application/json",
-        "Accept": "application/json"
-    }, method="POST")
+    req = urllib.request.Request(
+        url, data=data,
+        headers=_build_headers(auth_token, content_type="application/json"),
+        method="POST"
+    )
     
     try:
         with urllib.request.urlopen(req, timeout=15.0) as response:

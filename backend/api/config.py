@@ -16,6 +16,13 @@ class Settings(BaseSettings):
     api_port: int = int(os.getenv("API_PORT", "8000"))
     api_host: str = os.getenv("API_HOST", "0.0.0.0")
 
+    # ── Security ──────────────────────────────────────────────────────────────
+    app_env: str = os.getenv("APP_ENV", "development")
+    allowed_origins: str = os.getenv("ALLOWED_ORIGINS", "")  # comma-separated
+    supabase_url: str = os.getenv("SUPABASE_URL", "")
+    supabase_service_key: str = os.getenv("SUPABASE_SERVICE_KEY", "")
+    internal_execute_key: str = os.getenv("INTERNAL_EXECUTE_KEY", "")
+
     class Config:
         env_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
         extra = "ignore"

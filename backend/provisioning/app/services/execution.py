@@ -71,6 +71,19 @@ async def execute_query(
         raise ValueError(f"Unsupported engine: {engine}")
 
 
+def _validate_sql_security(query: str) -> None:
+    """Basic blocklist to prevent highly destructive or invasive queries."""
+    blocked_keywords = [
+        "pg_sleep", "pg_read_file", "pg_write_file", "lo_import", "lo_export", 
+        "dblink", "execute", "create function", "alter role", "grant", "drop database", 
+        "create extension", "copy "
+    ]
+    query_upper = query.upper()
+    for kw in blocked_keywords:
+        if kw.upper() in query_upper:
+            raise ValueError(f"Query contains forbidden keyword/function: {kw}")
+
+
 def _execute_postgres(dsn: str, query: str, timeout: int, row_limit: int) -> list[dict[str, Any]]:
     """Execute SQL on Postgres with statement_timeout and a row limit wrapper."""
     import psycopg2
@@ -78,6 +91,8 @@ def _execute_postgres(dsn: str, query: str, timeout: int, row_limit: int) -> lis
     
     # Wrap query in a subquery to enforce row limit safely for SELECTs
     query_stripped = query.strip()
+    _validate_sql_security(query_stripped)
+    
     if query_stripped.upper().startswith("SELECT"):
         limited_query = f"SELECT * FROM ({query_stripped}) AS __q LIMIT {row_limit}"
     else:
@@ -118,6 +133,8 @@ def _execute_duckdb(db_path: str, query: str, row_limit: int) -> list[dict[str, 
     import duckdb
     
     query_stripped = query.strip()
+    _validate_sql_security(query_stripped)
+
     if query_stripped.upper().startswith("SELECT"):
         limited_query = f"SELECT * FROM ({query_stripped}) LIMIT {row_limit}"
     else:

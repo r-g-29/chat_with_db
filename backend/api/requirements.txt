@@ -5,3 +5,7 @@ sqlglot>=20.0.0
 pydantic>=2.0.0
 pydantic-settings>=2.0.0
 python-dotenv>=1.0.0
+
+# ── Security ──────────────────────────────────────────────────────────────────
+slowapi>=0.1.9              # rate limiting
+supabase>=2.4.0             # JWT token validation against Supabase Auth

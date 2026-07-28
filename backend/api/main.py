@@ -1,12 +1,14 @@
 import logging
+import os
 import random
 import json
 from typing import Optional, List, Dict, Any
 # pyrefly: ignore [missing-import]
-from fastapi import FastAPI, Depends, HTTPException, Header, status
+from fastapi import FastAPI, Depends, HTTPException, Header, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from config import settings
 from schemas import (
@@ -29,6 +31,13 @@ from services.executor import (
     get_schema_metadata,
     execute_query
 )
+
+# ── Rate Limiting ────────────────────────────────────────────────────────────
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+
+limiter = Limiter(key_func=get_remote_address)
 
 # Setup normal logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -66,33 +75,96 @@ def log_audit(log_message: str, **kwargs):
     audit_logger.info(log_message, extra={"extra_data": kwargs})
 
 
-# Initialize app
+# ── Security Headers Middleware ──────────────────────────────────────────────
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Add standard security headers to every response."""
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        if settings.app_env == "production":
+            response.headers["Strict-Transport-Security"] = (
+                "max-age=31536000; includeSubDomains"
+            )
+        return response
+
+
+# ── Initialize app ───────────────────────────────────────────────────────────
+IS_PRODUCTION = settings.app_env == "production"
+
 app = FastAPI(
     title="NL-to-Query API Service",
     description="Backend service matching the Chat-with-Database shared API contract.",
-    version="1.0.0"
+    version="1.0.0",
+    # Fix #8: Disable Swagger/ReDoc docs in production
+    docs_url=None if IS_PRODUCTION else "/docs",
+    redoc_url=None if IS_PRODUCTION else "/redoc",
 )
 
-# Enable CORS for frontend integration
+# ── Rate Limiter State ───────────────────────────────────────────────────────
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# ── Fix #12: Security Headers ───────────────────────────────────────────────
+app.add_middleware(SecurityHeadersMiddleware)
+
+# ── Fix #11: HTTPS Enforcement in Production ─────────────────────────────────
+if IS_PRODUCTION:
+    from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
+    # NOTE: Render terminates TLS at the load balancer and proxies HTTP to the
+    # container.  The proxy sets the "X-Forwarded-Proto: https" header.
+    # HTTPSRedirectMiddleware would redirect *every* request because uvicorn
+    # only sees plain HTTP.  We therefore skip this middleware on Render and
+    # rely on Render's built-in HTTPS enforcement instead.
+    # If deploying to a platform that passes through TLS, uncomment below:
+    # app.add_middleware(HTTPSRedirectMiddleware)
+    pass
+
+# ── Fix #2: CORS — Whitelist specific origins ───────────────────────────────
+_allowed_origins = [
+    o.strip() for o in settings.allowed_origins.split(",") if o.strip()
+]
+if not _allowed_origins and not IS_PRODUCTION:
+    # Permissive in development if no explicit origins are set
+    _allowed_origins = ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # Initialize NIM (NVIDIA) LLM client
 nim_client = NIMClient()
 
 
-# Bearer Token Auth Dependency
+# ── Fix #3: Bearer Token Auth — Real JWT Validation ─────────────────────────
 security = HTTPBearer()
+
+# Lazily initialised Supabase client for token validation
+_supabase_client = None
+
+def _get_supabase_client():
+    """Return a (cached) sync Supabase client for JWT validation."""
+    global _supabase_client
+    if _supabase_client is None:
+        if settings.supabase_url and settings.supabase_service_key:
+            from supabase import create_client
+            _supabase_client = create_client(
+                settings.supabase_url,
+                settings.supabase_service_key,
+            )
+    return _supabase_client
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)) -> str:
     """
-    A simple auth dependency to enforce Bearer tokens without a backend user database.
-    Ensures 'Authorization: Bearer <token>' is present.
+    Validate Bearer token. In production (when Supabase is configured),
+    verifies the JWT against Supabase Auth. Falls back to presence-check
+    in development mode.
     """
     if not credentials or not credentials.credentials:
         raise HTTPException(
@@ -105,6 +177,33 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)) 
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Empty authorization token"
         )
+
+    # Validate against Supabase if configured
+    client = _get_supabase_client()
+    if client is not None:
+        try:
+            response = client.auth.get_user(token)
+            if response.user is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid or expired token"
+                )
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.warning(f"Token validation failed: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired token"
+            )
+    elif IS_PRODUCTION:
+        # In production, refuse to run without Supabase token validation
+        logger.error("SUPABASE_URL or SUPABASE_SERVICE_KEY not set in production!")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Authentication service misconfigured"
+        )
+
     return token
 
 
@@ -366,7 +465,8 @@ def health_check():
     responses={400: {"model": ErrorResponse}},
     summary="Standalone endpoint passing schema directly in payload (development / testing)"
 )
-async def direct_chat(payload: DirectChatRequest, token: str = Depends(verify_token)):
+@limiter.limit("20/minute")
+async def direct_chat(request: Request, payload: DirectChatRequest, token: str = Depends(verify_token)):
     """
     Directly processes natural language queries against an inline schema.
     """
@@ -386,7 +486,8 @@ async def direct_chat(payload: DirectChatRequest, token: str = Depends(verify_to
     responses={400: {"model": ErrorResponse}},
     summary="Chat endpoint aligned with API contract (uses dataset schema mapping)"
 )
-async def dataset_chat(dataset_id: str, payload: ChatRequest, token: str = Depends(verify_token)):
+@limiter.limit("20/minute")
+async def dataset_chat(request: Request, dataset_id: str, payload: ChatRequest, token: str = Depends(verify_token)):
     """
     Matches POST /datasets/{dataset_id}/chat from the Shared API Contract.
     Fetches the schema mapping for the given dataset_id, builds NIM queries, and returns validation.
@@ -408,7 +509,8 @@ async def dataset_chat(dataset_id: str, payload: ChatRequest, token: str = Depen
     responses={400: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
     summary="Confirms and executes a pending destructive query"
 )
-async def confirm_query(dataset_id: str, payload: ConfirmRequest, token: str = Depends(verify_token)):
+@limiter.limit("10/minute")
+async def confirm_query(request: Request, dataset_id: str, payload: ConfirmRequest, token: str = Depends(verify_token)):
     """
     Matches POST /datasets/{dataset_id}/chat/confirm from the Shared API Contract.
     Loads the query using the confirmation token and completes its execution.

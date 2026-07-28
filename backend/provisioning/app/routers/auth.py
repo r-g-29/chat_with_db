@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from supabase import AsyncClient
 
 from app.db.supabase import get_supabase_anon
+from app.main import limiter
 from app.models.auth import (
     AuthErrorResponse,
     AuthResponse,
@@ -43,7 +44,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
     },
     summary="Register a new user",
 )
+@limiter.limit("5/minute")
 async def signup(
+    request: Request,
     body: SignupRequest,
     supabase: AsyncClient = Depends(get_supabase_anon),
 ) -> AuthResponse:
@@ -118,7 +121,9 @@ async def signup(
     },
     summary="Log in with email and password",
 )
+@limiter.limit("5/minute")
 async def login(
+    request: Request,
     body: LoginRequest,
     supabase: AsyncClient = Depends(get_supabase_anon),
 ) -> AuthResponse:
